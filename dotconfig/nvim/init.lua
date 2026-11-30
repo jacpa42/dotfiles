@@ -142,11 +142,11 @@ autocmd({ "FileType" }, {
 	callback = function(ev)
         local ok, stats = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(ev.buf))
         if ok and stats and stats.size > 100 * 1024 then
-            vim.treesitter.disable(ev.buf)
+            vim.treesitter.stop(ev.buf)
             vim.lsp.enable("ols", true)
         else
-            vim.lsp.enable("ols", false)
             vim.treesitter.start(ev.buf)
+            vim.lsp.enable("ols", false)
         end
 		vim.opt.errorformat = {
 			"  --> %f:%l:%c", -- the slang compiler
