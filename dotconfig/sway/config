@@ -31,11 +31,11 @@ client.placeholder      #000000    #000000      #888888   #000000     #000000
 client.background       #000000
 
 # display config
-output DP-1 resolution 2560x1440@240Hz position 0 0
-output DP-1 allow_tearing no
-output DP-5 resolution 3840x2160@30Hz position 2560 0
-# 'Acer Technologies Acer 4K PJ JWL110015900'
-output DP-2 resolution 3840x2160@60Hz position 3840 0
+output "ASUSTek COMPUTER INC PG27AQDM R5LMRS034138" resolution 2560x1440@240Hz position 0 0
+output "ASUSTek COMPUTER INC PG27AQDM R5LMRS034138" allow_tearing no
+output "C-Media Electronics GM34-CW 0000000000000" resolution 3440x1440@144Hz position 2560 0
+output "C-Media Electronics GM34-CW 0000000000000" allow_tearing no
+output "Acer Technologies Acer 4K PJ JWL110015900" resolution 3840x2160@60Hz position 3840 0
 
 # startup things
 exec jacob_wallpaper -S

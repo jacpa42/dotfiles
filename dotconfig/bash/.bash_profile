@@ -11,7 +11,7 @@ export KITTY_SHELL_INTEGRATION="shell_integration"
 
 export TERMINAL="/usr/bin/kitty"
 
-export PATH=$PATH:~/.cargo/bin:$DOTDIR/bin
+export PATH="$PATH:~/.cargo/bin:$DOTDIR/bin:$HOME/.local/bin"
 
 export MPD_HOST="$XDG_RUNTIME_DIR/mpd_socks"
 export FZF_DEFAULT_OPTS=--color=base16,gutter:1
