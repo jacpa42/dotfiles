@@ -73,9 +73,10 @@ input "type:touchpad" dwt disabled
     bindsym $mod+Shift+y   exec jacob_ytdlp "$(wl-paste)"
 
     # Screenshot and colorpicker
-    bindsym $mod+c exec jacob_color_picker
-    bindsym $mod+x exec jacob_screenshot  region
-    bindsym $mod+u exec jacob_sessionizer gitweb
+    bindsym $mod+c       exec jacob_color_picker
+    bindsym $mod+x       exec jacob_screenshot   region
+    bindsym $mod+Shift+x exec jacob_screenshot   output
+    bindsym $mod+u       exec jacob_sessionizer  gitweb
 
     # Wallpaper stuff
     bindsym $mod+v exec jacob_wallpaper
