@@ -1,3 +1,5 @@
+export XDG_DATA_HOME=$HOME/.local/share
+export XDG_STATE_HOME=$HOME/.local/state
 export PROJDIR=$HOME/Projects
 export DOTDIR=$PROJDIR/dotfiles
 export XDG_CACHE_HOME=$HOME/.cache
@@ -7,17 +9,13 @@ export GOPATH=$HOME/.local/share/go
 export WALLPAPER_DIRECTORY="$PROJDIR/muur_papier"
 export DEFAULT_WALLPAPER="knight_templar"
 export GTK_THEME='black-metal-khold:dark'
-export KITTY_SHELL_INTEGRATION="shell_integration"
-
-export TERMINAL="/usr/bin/kitty"
-
-export PATH="$PATH:~/.cargo/bin:$DOTDIR/bin:$HOME/.local/bin"
-
+export PYTHON_HISTORY="$XDG_STATE_HOME/python_history"
+export TERMINAL="/usr/bin/foot"
+export PATH="$PATH:$HOME/.cargo/bin:$DOTDIR/bin:$HOME/.local/bin"
 export MPD_HOST="$XDG_RUNTIME_DIR/mpd_socks"
 export FZF_DEFAULT_OPTS=--color=base16,gutter:1
 export XCURSOR_SIZE=24
 export XCURSOR_THEME="catppuccin-mocha-mauve-cursors"
-
 export ANKI_WAYLAND=1
 export AQ_DRM_DEVICES="/dev/dri/card2:/dev/dri/card1"
 export CLUTTER_BACKEND="wayland"
@@ -28,12 +26,10 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export RADV_EXPERIMENTAL="video_decode,video_encode"
 export SDL_VIDEODRIVER="wayland,x11"
 export XDG_SESSION_TYPE="wayland"
-
 export CHAT_WORKSPACE=1
 export WEB_WORKSPACE=2
 export TERMINAL_WORKSPACE=3
 export STEAM_WORKSPACE=4
-
 export EDITOR=nvim
 export VISUAL=nvim
 export MANPAGER="nvim +Man!"
