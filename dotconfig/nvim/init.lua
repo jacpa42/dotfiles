@@ -1,5 +1,5 @@
 -- epic experimental ui
-require("vim._core.ui2").enable({ msg = { targets = "msg", msg = { timeout = 3000 } } })
+require("vim._core.ui2").enable({ msg = { targets = "msg" } })
 
 ----------------------------------opts---------------------------------
 
@@ -20,6 +20,7 @@ vim.o.mouse = ""
 vim.o.number = true
 vim.o.relativenumber = true
 vim.o.scrolloff = 999
+vim.o.scrolloffpad = 1
 vim.o.shiftwidth = 4
 vim.o.tabstop = 4
 vim.o.expandtab = true
@@ -29,7 +30,7 @@ vim.o.splitbelow = true
 vim.o.splitright = true
 vim.o.swapfile = false
 vim.o.timeoutlen = 500
-vim.o.undodir = vim.fn.expand("~/.cache/undodir/")
+vim.o.undodir = "~/.cache/undodir/"
 vim.o.undofile = true
 vim.o.updatetime = 250
 vim.o.winborder = "bold"
@@ -44,33 +45,25 @@ vim.o.cmdheight = 0
 
 ----------------------------------statusline---------------------------------
 
+vim.api.nvim_set_hl(0, "StatusMacro", { fg = "#1C1C1C", bold = true })
+
 function Macro()
-	local macroaddr = vim.fn.reg_recording()
-	if macroaddr ~= "" then
-		return "%#Macro#@" .. macroaddr .. "%*"
-	else
+	local reg = vim.fn.reg_recording()
+	if reg == "" then
 		return ""
 	end
+	return " %#StatusMacro#@" .. reg .. "%*"
 end
 
-vim.o.statusline = table.concat({
-	"%<%f %h%w%m%r ",
-	"%{%v:lua.Macro()%}",
-	"%=",
-	"%{% luaeval('(package.loaded[''vim.ui''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''' ')%}",
-	"%{% &showcmdloc == 'statusline' ? '%-10.S ' : '' %}",
-	"%{% exists('b:keymap_name') ? '<'..b:keymap_name..'> ' : '' %}",
-	"%{% &busy > 0 ? '◐ ' : '' %}",
-	"%{% &ruler ? ( &rulerformat == '' ? '%-14.(%l,%c%V%) %P' : &rulerformat ) : '' %}",
-})
+vim.o.statusline = "%<%f%{%v:lua.Macro()%} %h%w%m%r%=%-14.(%l,%c%V%) %P"
 
-vim.schedule(function()
-	vim.g.tpipeline_autoembed = 0
-	vim.g.tpipeline_statusline = vim.o.statusline
-end)
 ----------------------------------autocmd---------------------------------
 
 local autocmd = vim.api.nvim_create_autocmd
+
+autocmd({ "RecordingEnter", "RecordingLeave" }, {
+	callback = function() vim.schedule(function() vim.cmd.redrawstatus() end) end,
+})
 
 -- No [process existed blah blah garbage] please thanks
 vim.api.nvim_clear_autocmds({
@@ -83,10 +76,6 @@ autocmd("BufReadPost", {
 	desc = "Open file at the last position it was edited earlier",
 	command = 'silent! normal! g`"zv',
 })
-
-local function starts_with(str, prefix)
-	return string.sub(str, 1, string.len(prefix)) == prefix
-end
 
 -- special commands for dapui buffers
 autocmd({ "FileType" }, {
@@ -102,7 +91,7 @@ autocmd({ "FileType" }, {
 		local compile = "cargo c --tests --all-features"
 		local test = 'cargo nextest run --all-features --max-fail="10:immediate"'
 
-		vim.o.makeprg = compile
+		vim.opt_local.makeprg = compile
 		vim.opt_local.errorformat = {
 			"%.%# panicked at %f:%l:%c:", -- cargo test
 			"%.%# --> %f:%l:%c", -- cargo check/build
@@ -111,8 +100,8 @@ autocmd({ "FileType" }, {
 		}
 
 		vim.keymap.set("n", "t", function()
-			vim.o.makeprg = starts_with(vim.o.makeprg, "cargo c") and test or compile
-			vim.notify("makeprg is now " .. vim.o.makeprg, vim.log.levels.INFO)
+			vim.opt_local.makeprg = vim.startswith(vim.opt_local.makeprg, "cargo c") and test or compile
+			vim.notify("makeprg is now " .. vim.opt_local.makeprg, vim.log.levels.INFO)
 		end, { buffer = args.buf, silent = true })
 	end,
 })
@@ -123,7 +112,7 @@ autocmd({ "FileType" }, {
 		local compile = "zig build --summary none --color off --error-style minimal -freference-trace=20"
 		local test = "zig build test --summary none --color off --error-style minimal -freference-trace=20"
 
-		vim.o.makeprg = compile
+		vim.opt_local.makeprg = compile
 		vim.opt.errorformat = {
 			"%f:%l:%c: %t%*[^:]: %m",
 			"%f:%l:%c: %m",
@@ -131,22 +120,20 @@ autocmd({ "FileType" }, {
 		}
 
 		vim.keymap.set("n", "t", function()
-			vim.o.makeprg = starts_with(vim.o.makeprg, "zig build t") and compile or test
-			vim.notify("makeprg is now " .. vim.o.makeprg, vim.log.levels.INFO)
+			vim.opt_local.makeprg = vim.startswith(vim.opt_local.makeprg, "zig build t") and compile or test
+			vim.notify("makeprg is now " .. vim.opt_local.makeprg, vim.log.levels.INFO)
 		end, { buffer = args.buf, silent = true })
 	end,
 })
 
 autocmd({ "FileType" }, {
-	pattern = { "odin", "slang" },
+	pattern = { "odin", "slang", "shaderslang" },
 	callback = function(ev)
         local ok, stats = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(ev.buf))
         if ok and stats and stats.size > 100 * 1024 then
             vim.treesitter.stop(ev.buf)
-            vim.lsp.enable("ols", true)
         else
             vim.treesitter.start(ev.buf)
-            vim.lsp.enable("ols", false)
         end
 		vim.opt.errorformat = {
 			"  --> %f:%l:%c", -- the slang compiler
@@ -170,7 +157,11 @@ autocmd("FileType", {
 })
 
 
-vim.cmd("autocmd TextYankPost * silent! lua vim.hl.on_yank {higroup='Visual', timeout=100}")
+autocmd({ "TextYankPost", "TextPutPost" }, {
+	callback = function()
+		vim.hl.hl_op({ higroup = "Visual", timeout = 100 })
+	end,
+})
 
 ----------------------------------lsp---------------------------------
 
@@ -192,7 +183,7 @@ local function switch_source_header(bufnr, client)
 			vim.notify("corresponding file cannot be determined")
 			return
 		end
-		vim.cmd.edit(vim.uri_to_fname(result))
+        vim.cmd.edit(vim.uri.to_fname(result))
 	end, bufnr)
 end
 
@@ -281,7 +272,7 @@ local lsp_configs = {
 		enable = true,
 		cmd = { "rust-analyzer" },
 		filetypes = { "rust" },
-		single_file_support = true,
+        workspace_required = false,
 		capabilities = {
 			experimental = {
 				serverStatusNotification = true,
@@ -474,14 +465,12 @@ map("n", "<up>", "<cmd>DapStepOut<cr>", { desc = "dap step out" })
 
 ----------------------------------plugins---------------------------------
 vim.pack.add({
-	"https://github.com/vimpostor/vim-tpipeline",
 	"https://github.com/nvim-treesitter/nvim-treesitter",
 	"https://github.com/nvim-lua/plenary.nvim",
 	"https://github.com/christoomey/vim-tmux-navigator",
 	"https://github.com/nvim-tree/nvim-web-devicons",
 	"https://github.com/nvim-telescope/telescope-ui-select.nvim",
 	"https://github.com/nvim-telescope/telescope.nvim",
-	"https://github.com/nvim-tree/nvim-web-devicons",
 	"https://github.com/stevearc/oil.nvim",
 	"https://github.com/igorlfs/nvim-dap-view",
 	"https://github.com/mfussenegger/nvim-dap",
@@ -571,17 +560,6 @@ autocmd("BufAdd", {
 	once = true,
 	callback = function()
 		require("nvim-treesitter").setup({
-			highlight = {
-				enable = true,
-				disable = function()
-					local ok, stats = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(0))
-					if ok and stats and stats.size > 100 * 1024 then
-						vim.notify("disabling treesitter")
-						return true
-					end
-				end,
-			},
-			indent = { enable = true },
 			auto_install = true,
 			sync_install = true,
 		})
@@ -876,7 +854,7 @@ autocmd("VimEnter", {
 		local buf = vim.api.nvim_get_current_buf()
 
 		autocmd("VimResized", {
-			buffer = buf,
+			buf = buf,
 			desc = "Recalc and redraw greeter when window is resized",
 			group = NamespaceGroup,
 			callback = function()
@@ -884,17 +862,8 @@ autocmd("VimEnter", {
 			end,
 		})
 
-		autocmd("BufEnter", {
-			once = true,
-			desc = "Closes greeter",
-			group = NamespaceGroup,
-			callback = function()
-				pcall(vim.api.nvim_buf_delete, buf, { unload = true })
-			end,
-		})
-
-		autocmd("InsertEnter", {
-			buffer = buf,
+        autocmd("InsertEnter", {
+			buf = buf,
 			once = true,
 			desc = "Closes greeter and opens a new buffer",
 			group = NamespaceGroup,
@@ -911,14 +880,14 @@ autocmd("VimEnter", {
 				vim.cmd("norm p")
 			end)
 		end, {
-			buffer = buf,
+			buf = buf,
 			noremap = true,
 			silent = true,
 			desc = "Remap paste to open a new buffer",
 		})
 
 		vim.keymap.set("n", "q", ":q<cr>", {
-			buffer = buf,
+			buf = buf,
 			noremap = true,
 			silent = true,
 			desc = "Quit nvim",
