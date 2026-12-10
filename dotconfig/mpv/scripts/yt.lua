@@ -27,7 +27,12 @@ if o.mode ~= "grid" then return end
 local MAX_OVERLAYS = 64
 
 local s = {
-    items = {}, sel = 1, top = 0, status = "",
+    all = {},                -- everything loaded from the current source
+    items = {},              -- what's shown (s.all after the / filter)
+    sel = 1, top = 0, status = "",
+    src = { kind = "feed" }, -- { kind = "feed" } or { kind = "search", query = "..." }
+    filter = "",
+    input = nil,             -- { kind = "filter"|"search", text = "", prev = "" } while typing
     req = 0,
     hidden = {},
     thumbs = {},
@@ -78,11 +83,25 @@ local function clean(t)
     return t
 end
 
-local function clip(t, maxc)
+local UTF8_CHAR = "[\1-\127\194-\244][\128-\191]*"
+
+local function chars(t)
     local cs = {}
-    for c in t:gmatch("[\1-\127\194-\244][\128-\191]*") do cs[#cs + 1] = c end
+    for c in t:gmatch(UTF8_CHAR) do cs[#cs + 1] = c end
+    return cs
+end
+
+local function clip(t, maxc)
+    local cs = chars(t)
     if #cs <= maxc then return t end
     return table.concat(cs, "", 1, maxc - 1) .. "…"
+end
+
+-- keep the end visible (for the input line, so the cursor never scrolls away)
+local function clip_left(t, maxc)
+    local cs = chars(t)
+    if #cs <= maxc then return t end
+    return "…" .. table.concat(cs, "", #cs - maxc + 2)
 end
 
 local function rect(x, y, w, h, color)
@@ -91,9 +110,9 @@ local function rect(x, y, w, h, color)
         color, x, y, x + w, y, x + w, y + h, x, y + h)
 end
 
-local function text(x, y, size, color, t, bold)
-    return string.format("{\\an7\\pos(%d,%d)\\fs%d\\bord0\\shad0\\q2\\1c&H%s&\\b%d}%s",
-        x, y, size, color, bold and 1 or 0, t)
+local function text(x, y, size, color, t, bold, an)
+    return string.format("{\\an%d\\pos(%d,%d)\\fs%d\\bord0\\shad0\\q2\\1c&H%s&\\b%d}%s",
+        an or 7, x, y, size, color, bold and 1 or 0, t)
 end
 
 
@@ -200,6 +219,53 @@ local function pump(L)
 end
 
 
+-------------------------------- filtering --------------------------------
+
+-- Every space-separated word must appear in the title (case-insensitive, ASCII).
+local function apply_filter()
+    local keep = s.items[s.sel] and s.items[s.sel].id
+    local words = {}
+    for w in s.filter:lower():gmatch("%S+") do words[#words + 1] = w end
+
+    s.items = {}
+    for _, it in ipairs(s.all) do
+        local title, ok = it.title:lower(), true
+        for _, w in ipairs(words) do
+            if not title:find(w, 1, true) then ok = false; break end
+        end
+        if ok then s.items[#s.items + 1] = it end
+    end
+
+    s.sel, s.top = 1, 0
+    for i, it in ipairs(s.items) do
+        if it.id == keep then s.sel = i; break end
+    end
+    if #s.items == 0 and #s.all > 0 then
+        s.status = 'No matches for "' .. s.filter .. '"'
+    end
+end
+
+
+local function header_hint()
+    if s.input then
+        local action = s.input.kind == "filter" and "Enter keep" or "Enter search"
+        return action .. "  ·  Esc cancel  ·  Ctrl+U clear"
+    end
+    local parts = {}
+    if s.src.kind == "search" then
+        parts[#parts + 1] = 'results: "' .. clip(s.src.query, 24) .. '"'
+    end
+    if s.filter ~= "" then
+        parts[#parts + 1] = 'filter: "' .. clip(s.filter, 16) .. '" ' .. #s.items .. "/" .. #s.all
+    end
+    parts[#parts + 1] = "/ filter"
+    parts[#parts + 1] = "Ctrl+/ search YouTube"
+    if s.filter ~= "" or s.src.kind == "search" then parts[#parts + 1] = "Esc back" end
+    parts[#parts + 1] = "r reload"
+    return table.concat(parts, "  ·  ")
+end
+
+
 local function clear_overlays()
     for id in pairs(s.shown) do mp.command_native({ "overlay-remove", id }) end
     s.shown = {}
@@ -214,11 +280,25 @@ function render()
     if srow >= s.top + L.rows then s.top = srow - L.rows + 1 end
 
     local ev = { rect(0, 0, L.w, L.h, "0F0F0F") }
-    local cur = s.items[s.sel]
-    local top_line = cur and cur.title or s.status
-    local maxc_top = math.floor((L.w - 2 * L.x0) / (L.fs * 0.6))
-    ev[#ev + 1] = text(L.x0, math.floor(L.m * 0.75), math.floor(L.fs * 1.1), "1C1C1C",
-                       esc(clip(top_line, maxc_top)), true)
+
+    -- header: key hints on the right, title / input line on the left
+    local ty = math.floor(L.m * 0.75)
+    local tfs = math.floor(L.fs * 1.1)
+    local hfs = math.max(10, math.floor(L.fs * 0.75))
+    local hint = header_hint()
+    ev[#ev + 1] = text(L.w - L.x0, ty + math.floor((tfs - hfs) / 2), hfs, "808080", esc(hint), false, 9)
+
+    local hint_w = #chars(hint) * hfs * 0.55
+    local maxc_top = math.max(10, math.floor((L.w - 2 * L.x0 - hint_w - 2 * L.m) / (L.fs * 0.6)))
+    if s.input then
+        local label = s.input.kind == "filter" and "/" or "Search YouTube: "
+        ev[#ev + 1] = text(L.x0, ty, tfs, "FFFFFF",
+                           esc(clip_left(label .. s.input.text .. "|", maxc_top)), true)
+    else
+        local cur = s.items[s.sel]
+        local top_line = cur and cur.title or s.status
+        ev[#ev + 1] = text(L.x0, ty, tfs, "957A5F", esc(clip(top_line, maxc_top)), true)
+    end
 
     local wanted = {}
     local maxc = math.max(6, math.floor(L.cw / (L.fs * 0.55)))
@@ -229,7 +309,7 @@ function render()
         local x, y = cell_xy(L, slot)
         if idx == s.sel then
             local b = math.max(3, math.floor(L.m / 3))
-            ev[#ev + 1] = rect(x - b, y - b, L.cw + 2 * b, L.th + 2 * b, "EEEEEE")
+            ev[#ev + 1] = rect(x - b, y - b, L.cw + 2 * b, L.th + 2 * b, "957A5F")
         end
         ev[#ev + 1] = rect(x, y, L.cw, L.th, "262626")
         ev[#ev + 1] = text(x, y + L.th + math.floor(L.m * 0.4), L.fs,
@@ -267,19 +347,42 @@ function render()
 end
 
 
-local function refresh()
+-------------------------------- loading --------------------------------
+
+local function urlencode(q)
+    local r = mp.command_native({
+        name = "subprocess", args = { "urlencode", q },
+        playback_only = false, capture_stdout = true,
+    })
+    if r and r.status == 0 and r.stdout and r.stdout ~= "" then
+        return (r.stdout:gsub("[\r\n]+$", ""))
+    end
+    -- fallback if urlencode isn't on PATH
+    return (q:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+
+-- load(nil) reloads the current source (keeps the filter);
+-- load({...}) switches source (clears the filter).
+local function load(src)
+    src = src or s.src
+    if src ~= s.src then s.filter = "" end
+    s.src = src
+
     local L = layout()
     local count = (L and L.per or 12) + o.extra
-    s.items, s.sel, s.top = {}, 1, 0
-    s.status = "Loading…"
+    s.all, s.items, s.sel, s.top = {}, {}, 1, 0
+    s.status = src.kind == "search" and ('Searching for "' .. src.query .. '"…') or "Loading…"
     clear_overlays()
     render()
 
     s.req = s.req + 1
     local req = s.req
+    local url = src.kind == "search"
+        and ("https://www.youtube.com/results?search_query=" .. urlencode(src.query))
+        or ":ytrec"
     local args = { "yt-dlp", "--flat-playlist", "-J", "--playlist-end", tostring(count + 10) }
     for _, a in ipairs(cookie_args()) do args[#args + 1] = a end
-    args[#args + 1] = ":ytrec"
+    args[#args + 1] = url
 
     mp.command_native_async({
         name = "subprocess", args = args, playback_only = false,
@@ -291,18 +394,28 @@ local function refresh()
             s.status = "yt-dlp: " .. (((res or {}).stderr or ""):match("ERROR:[^\n]*") or "failed")
         else
             for _, e in ipairs(data.entries or {}) do
-                local url = e.url or ""
+                local u = e.url or ""
                 if e.id and #e.id == 11 and not s.hidden[e.id]
-                   and not url:find("/shorts/", 1, true) and #s.items < count then
+                   and not u:find("/shorts/", 1, true) and #s.all < count then
                     local title = clean(e.title or "")
-                    s.items[#s.items + 1] = { id = e.id, title = title ~= "" and title or e.id }
+                    s.all[#s.all + 1] = { id = e.id, title = title ~= "" and title or e.id }
                 end
             end
-            s.status = #s.items == 0 and ("Nothing here. Logged in to YouTube in " .. o.browser .. "?") or ""
+            if #s.all == 0 then
+                s.status = src.kind == "search"
+                    and ('No results for "' .. src.query .. '"')
+                    or ("Nothing here. Logged in to YouTube in " .. o.browser .. "?")
+            else
+                s.status = ""
+            end
+            apply_filter()
         end
         render()
     end)
 end
+
+
+-------------------------------- actions --------------------------------
 
 local function move(d)
     if #s.items == 0 then return end
@@ -329,8 +442,24 @@ local function remove()
     if not it then return end
     s.hidden[it.id] = true
     table.remove(s.items, s.sel)
+    for i, a in ipairs(s.all) do
+        if a.id == it.id then table.remove(s.all, i); break end
+    end
     s.sel = math.max(1, math.min(s.sel, #s.items))
     render()
+end
+
+-- Esc: clear filter, then leave search results, then the usual "exit fullscreen"
+local function back()
+    if s.filter ~= "" then
+        s.filter = ""
+        apply_filter()
+        render()
+    elseif s.src.kind == "search" then
+        load({ kind = "feed" })
+    else
+        mp.command("set fullscreen no")
+    end
 end
 
 local function hover(_, pos)
@@ -350,20 +479,103 @@ local function hover(_, pos)
     end
 end
 
-local binds = {
+
+-------------------------------- text input --------------------------------
+
+local bind_grid, unbind_grid
+
+local function edited()
+    if s.input.kind == "filter" then
+        s.filter = s.input.text
+        apply_filter()
+    end
+    render()
+end
+
+local function set_text(t)
+    s.input.text = t
+    edited()
+end
+
+local INPUT_KEYS
+
+local function stop_input()
+    for i in ipairs(INPUT_KEYS) do mp.remove_key_binding("yt-input-" .. i) end
+    s.input = nil
+    bind_grid()
+    render()
+end
+
+local function submit()
+    local inp = s.input
+    stop_input()
+    if inp.kind == "search" then
+        local q = inp.text:gsub("^%s+", ""):gsub("%s+$", "")
+        if q ~= "" then load({ kind = "search", query = q }) end
+    end
+end
+
+local function cancel()
+    local inp = s.input
+    if inp.kind == "filter" then
+        s.filter = inp.prev
+        apply_filter()
+    end
+    stop_input()
+end
+
+INPUT_KEYS = {
+    { "ANY_UNICODE", function(e)
+        if e.event == "up" or not e.key_text then return end
+        set_text(s.input.text .. e.key_text)
+    end, { complex = true, repeatable = true } },
+    { "BS",      function() set_text((s.input.text:gsub(UTF8_CHAR .. "$", ""))) end },
+    { "Ctrl+BS", function() set_text((s.input.text:gsub("%S*%s*$", ""))) end },
+    { "Ctrl+w",  function() set_text((s.input.text:gsub("%S*%s*$", ""))) end },
+    { "Ctrl+u",  function() set_text("") end },
+    { "ENTER",    submit },
+    { "KP_ENTER", submit },
+    { "ESC",      cancel },
+}
+
+local function start_input(kind)
+    unbind_grid()
+    s.input = { kind = kind, text = kind == "filter" and s.filter or "", prev = s.filter }
+    for i, b in ipairs(INPUT_KEYS) do
+        mp.add_forced_key_binding(b[1], "yt-input-" .. i, b[2], b[3] or { repeatable = true })
+    end
+    render()
+end
+
+
+-------------------------------- bindings --------------------------------
+
+local GRID_KEYS = {
     { "h", function() move(-1) end },      { "LEFT",  function() move(-1) end },
     { "l", function() move(1) end },       { "RIGHT", function() move(1) end },
     { "k", function() move(-o.cols) end }, { "UP",    function() move(-o.cols) end },
     { "j", function() move(o.cols) end },  { "DOWN",  function() move(o.cols) end },
     { "ENTER", play }, { "KP_ENTER", play },
     { "x", remove },
-    { "r", refresh },
+    { "r", function() load() end },
+    { "/", function() start_input("filter") end },
+    { "Ctrl+/", function() start_input("search") end },
+    { "ESC", back },
 }
-for i, b in ipairs(binds) do
-    mp.add_forced_key_binding(b[1], "yt-" .. i, b[2], { repeatable = true })
+
+bind_grid = function()
+    for i, b in ipairs(GRID_KEYS) do
+        mp.add_forced_key_binding(b[1], "yt-" .. i, b[2], { repeatable = true })
+    end
 end
 
-mp.observe_property("mouse-pos", "native", hover)
+unbind_grid = function()
+    for i in ipairs(GRID_KEYS) do mp.remove_key_binding("yt-" .. i) end
+end
+
+bind_grid()
+
+-- mp.observe_property("mouse-pos", "native", hover)
 
 local resize_timer
 mp.observe_property("osd-dimensions", "native", function()
@@ -377,4 +589,4 @@ mp.register_event("shutdown", function()
     for _, f in ipairs(s.files) do os.remove(f) end
 end)
 
-refresh()
+load()
