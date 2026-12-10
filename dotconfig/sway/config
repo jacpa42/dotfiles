@@ -213,7 +213,7 @@ input "type:touchpad" dwt disabled
     bindsym Print exec jacob_screenshot
 
 bar {
-    position top
+    position bottom
     status_command i3status
 
     colors {
