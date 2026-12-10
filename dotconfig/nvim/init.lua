@@ -6,6 +6,7 @@
 require("vim._core.ui2").enable({ msg = { targets = "msg" } })
 vim.o.background = "dark"
 vim.cmd.colorscheme("habamax")
+vim.cmd.hi("Normal guibg=clear")
 vim.o.shortmess = "aoOstTAIcCq"
 vim.o.grepprg = "rg --vimgrep --no-hidden --no-heading"
 vim.g.loaded_netrw = 1
