@@ -37,7 +37,12 @@ read_file dgpu {
 }
 
 battery all {
-    format = "%status %percentage"
+    format = "%status %percentage %consumption"
+    format_down = ""
+    status_chr = "CHR"
+    status_bat = "BAT"
+    status_full = "FULL"
+    last_full_capacity = true
 }
 
 volume master {

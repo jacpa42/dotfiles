@@ -604,7 +604,6 @@ INPUT_KEYS = {
     { "Ctrl+u",  function() set_text("") end },
     { "ENTER",    submit },
     { "KP_ENTER", submit },
-    { "ESC",      cancel },
 }
 
 local function start_input(kind)
@@ -635,7 +634,6 @@ local GRID_KEYS = {
     { "r", function() load() end },
     { "/", function() start_input("filter") end },
     { "Ctrl+/", function() start_input("search") end },
-    { "ESC", back },
 }
 
 bind_grid = function()

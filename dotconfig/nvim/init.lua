@@ -172,9 +172,7 @@ local map = vim.keymap.set
 
 map("n", "gC", function()
 	local cmt = vim.bo.commentstring
-	if cmt == "" then
-		return
-	end
+	if cmt == "" then return end
 
 	cmt = cmt:gsub(" %%s", "")
 	local row = vim.api.nvim_win_get_cursor(0)[1]
