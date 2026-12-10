@@ -228,7 +228,7 @@ map(
 	{ desc = "grep 'TODO:'s", silent = true, noremap = true }
 )
 
-map({ "n", "v" }, "<c-s>", function()
+map({ "n", "v", "i" }, "<c-s>", function()
 	local name = vim.api.nvim_buf_get_name(0)
 	if name == "" then
 		pcall(function()
