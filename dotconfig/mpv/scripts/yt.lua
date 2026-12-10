@@ -9,6 +9,7 @@ local o = {
     extra = 20,
     font_size = 22,
     workers = 4,
+    thumb_workers = 6,
     tmpdir = "/dev/shm",
 }
 options.read_options(o, "yt")
@@ -41,12 +42,22 @@ local s = {
     slots = {},
     shown = {},
     files = {},
+    vis = {},
 }
 
 local ass = mp.create_osd_overlay("ass-events")
 local prefix = o.tmpdir .. "/mpv-yt-" .. utils.getpid() .. "-"
 local ram_cookies = prefix .. "cookies.txt"
 local render
+
+local dirty = false
+local function request_render() dirty = true end
+mp.register_idle(function()
+    if dirty then
+        dirty = false
+        render()
+    end
+end)
 
 local function track(f) s.files[#s.files + 1] = f; return f end
 track(ram_cookies)
@@ -116,9 +127,13 @@ local function text(x, y, size, color, t, bold, an)
 end
 
 
+local layout_cache
+
 local function layout()
     local w, h = mp.get_osd_size()
     if not w or w <= 0 or h <= 0 then return nil end
+    local lc = layout_cache
+    if lc and lc.w == w and lc.h == h then return lc end
     local fs = math.max(12, math.floor(o.font_size * h / 1080))
     local m = math.max(8, math.floor(w * 0.015))
     local header = math.floor(fs * 1.6 + m * 1.5)
@@ -135,8 +150,9 @@ local function layout()
     end
     ch = th + text_h
     local x0 = math.floor((w - (o.cols * cw + (o.cols - 1) * m)) / 2)
-    return { w = w, h = h, fs = fs, m = m, header = header, x0 = x0,
-             cw = cw, th = th, ch = ch, rows = rows, per = rows * o.cols }
+    layout_cache = { w = w, h = h, fs = fs, m = m, header = header, x0 = x0,
+                     cw = cw, th = th, ch = ch, rows = rows, per = rows * o.cols }
+    return layout_cache
 end
 
 local function cell_xy(L, slot)
@@ -147,42 +163,75 @@ end
 
 local THUMB_SIZES = { "maxresdefault", "hq720", "sddefault", "hqdefault", "mqdefault" }
 
+local thumb_busy = 0
+
+local function thumb_start(w)
+    if w <= 320 then return 5 end
+    if w <= 480 then return 4 end
+    return 1
+end
+
+local function thumb_key(id, w, h) return id .. "-" .. w .. "x" .. h end
+
+local queue_thumbs
+
+local function thumb_done(key, state)
+    s.thumbs[key] = state
+    thumb_busy = thumb_busy - 1
+    if state == "ready" and s.vis[key] then
+        request_render()
+    else
+        queue_thumbs(layout())
+    end
+end
+
 local function fetch_thumb(id, w, h)
-    local key = id .. "-" .. w .. "x" .. h
-    if s.thumbs[key] then return key end
+    local key = thumb_key(id, w, h)
+    if s.thumbs[key] or thumb_busy >= o.thumb_workers then return end
     s.thumbs[key] = "loading"
+    thumb_busy = thumb_busy + 1
     local file = track(prefix .. key .. ".bgra")
 
     local function try(n)
         local name = THUMB_SIZES[n]
-        if not name then
-            s.thumbs[key] = "failed"
-            return
-        end
+        if not name then return thumb_done(key, "failed") end
         mp.command_native_async({
             name = "subprocess", playback_only = false,
-            capture_stdout = true, capture_stderr = true,
-            args = { "ffmpeg", "-loglevel", "error", "-y",
+            capture_stdout = false, capture_stderr = false,
+            args = { "ffmpeg", "-nostdin", "-loglevel", "quiet", "-y",
                      "-i", "https://i.ytimg.com/vi/" .. id .. "/" .. name .. ".jpg",
                      "-vf", "crop=iw:'min(ih,iw*9/16)',scale=" .. w .. ":" .. h .. ":flags=lanczos",
                      "-f", "rawvideo", "-pix_fmt", "bgra", file },
         }, function(ok, res)
             if ok and res.status == 0 then
-                s.thumbs[key] = "ready"
-                render()
+                thumb_done(key, "ready")
             else
                 try(n + 1)
             end
         end)
     end
-    try(1)
-    return key
+    try(thumb_start(w))
+end
+
+queue_thumbs = function(L)
+    if not L then return end
+    local base = s.top * o.cols
+    for idx = base + 1, math.min(#s.items, base + L.per + o.extra) do
+        if thumb_busy >= o.thumb_workers then return end
+        fetch_thumb(s.items[idx].id, L.cw, L.th)
+    end
+    for idx = base, math.max(1, base - o.cols + 1), -1 do
+        if thumb_busy >= o.thumb_workers then return end
+        fetch_thumb(s.items[idx].id, L.cw, L.th)
+    end
 end
 
 local function info_file(id) return prefix .. id .. ".json" end
 
+local settle
+
 local function pump(L)
-    if not L then return end
+    if not L or settle:is_enabled() then return end
     local last = math.min(#s.items, s.top * o.cols + L.per + o.extra)
     for idx = s.top * o.cols + 1, last do
         if s.busy >= o.workers then return end
@@ -193,7 +242,7 @@ local function pump(L)
             local worker = 1
             while s.slots[worker] do worker = worker + 1 end
             s.slots[worker] = true
-            local args = { "yt-dlp", "-J", "--no-playlist" }
+            local args = { "nice", "-n", "10", "yt-dlp", "-J", "--no-playlist" }
             for _, a in ipairs(cookie_args(prefix .. "cookies-" .. worker .. ".txt")) do
                 args[#args + 1] = a
             end
@@ -218,6 +267,14 @@ local function pump(L)
     end
 end
 
+settle = mp.add_timeout(0.35, function() pump(layout()) end)
+settle:kill()
+
+local function settle_later()
+    settle:kill()
+    settle:resume()
+end
+
 
 -------------------------------- filtering --------------------------------
 
@@ -229,7 +286,7 @@ local function apply_filter()
 
     s.items = {}
     for _, it in ipairs(s.all) do
-        local title, ok = it.title:lower(), true
+        local title, ok = it.lower, true
         for _, w in ipairs(words) do
             if not title:find(w, 1, true) then ok = false; break end
         end
@@ -300,7 +357,7 @@ function render()
         ev[#ev + 1] = text(L.x0, ty, tfs, "957A5F", esc(clip(top_line, maxc_top)), true)
     end
 
-    local wanted = {}
+    local wanted, vis = {}, {}
     local maxc = math.max(6, math.floor(L.cw / (L.fs * 0.55)))
     for slot = 0, math.min(L.per, MAX_OVERLAYS) - 1 do
         local idx = s.top * o.cols + slot + 1
@@ -312,35 +369,41 @@ function render()
             ev[#ev + 1] = rect(x - b, y - b, L.cw + 2 * b, L.th + 2 * b, "957A5F")
         end
         ev[#ev + 1] = rect(x, y, L.cw, L.th, "262626")
+        if it.cut_n ~= maxc then
+            it.cut_n, it.cut = maxc, esc(clip(it.title, maxc))
+        end
         ev[#ev + 1] = text(x, y + L.th + math.floor(L.m * 0.4), L.fs,
-                           idx == s.sel and "FFFFFF" or "A0A0A0", esc(clip(it.title, maxc)), false)
-        local key = fetch_thumb(it.id, L.cw, L.th)
+                           idx == s.sel and "FFFFFF" or "A0A0A0", it.cut, false)
+        local key = thumb_key(it.id, L.cw, L.th)
+        vis[key] = true
         if s.thumbs[key] == "ready" then
             wanted[slot] = { key = key, x = x, y = y, tag = key .. "@" .. x .. "," .. y }
         end
     end
 
-    local first = s.top * o.cols + L.per + 1
-    for idx = first, math.min(#s.items, first + o.extra - 1) do
-        fetch_thumb(s.items[idx].id, L.cw, L.th)
-    end
+    s.vis = vis
+    queue_thumbs(L)
 
-    ass.res_x, ass.res_y = L.w, L.h
-    ass.data = table.concat(ev, "\n")
-    ass:update()
-
-    for id, tag in pairs(s.shown) do
-        if not wanted[id] or wanted[id].tag ~= tag then
-            mp.command_native({ "overlay-remove", id })
-            s.shown[id] = nil
-        end
-    end
     for id, wnt in pairs(wanted) do
         if s.shown[id] ~= wnt.tag then
             mp.command_native({ "overlay-add", id, wnt.x, wnt.y, prefix .. wnt.key .. ".bgra",
                                 0, "bgra", L.cw, L.th, L.cw * 4 })
             s.shown[id] = wnt.tag
         end
+    end
+    for id in pairs(s.shown) do
+        if not wanted[id] then
+            mp.command_native({ "overlay-remove", id })
+            s.shown[id] = nil
+        end
+    end
+
+    local data = table.concat(ev, "\n")
+    if data ~= s.ass_data or ass.res_x ~= L.w or ass.res_y ~= L.h then
+        s.ass_data = data
+        ass.res_x, ass.res_y = L.w, L.h
+        ass.data = data
+        ass:update()
     end
 
     pump(L)
@@ -350,14 +413,6 @@ end
 -------------------------------- loading --------------------------------
 
 local function urlencode(q)
-    local r = mp.command_native({
-        name = "subprocess", args = { "urlencode", q },
-        playback_only = false, capture_stdout = true,
-    })
-    if r and r.status == 0 and r.stdout and r.stdout ~= "" then
-        return (r.stdout:gsub("[\r\n]+$", ""))
-    end
-    -- fallback if urlencode isn't on PATH
     return (q:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end))
 end
 
@@ -398,7 +453,8 @@ local function load(src)
                 if e.id and #e.id == 11 and not s.hidden[e.id]
                    and not u:find("/shorts/", 1, true) and #s.all < count then
                     local title = clean(e.title or "")
-                    s.all[#s.all + 1] = { id = e.id, title = title ~= "" and title or e.id }
+                    title = title ~= "" and title or e.id
+                    s.all[#s.all + 1] = { id = e.id, title = title, lower = title:lower() }
                 end
             end
             if #s.all == 0 then
@@ -420,7 +476,20 @@ end
 local function move(d)
     if #s.items == 0 then return end
     s.sel = math.max(1, math.min(#s.items, s.sel + d))
-    render()
+    settle_later()
+    request_render()
+end
+
+local function scroll(rows)
+    local L = layout()
+    if not L or #s.items == 0 then return end
+    local max_top = math.max(0, math.ceil(#s.items / o.cols) - L.rows)
+    local top = math.max(0, math.min(max_top, s.top + rows))
+    if top == s.top then return end
+    s.sel = math.max(1, math.min(#s.items, s.sel + (top - s.top) * o.cols))
+    s.top = top
+    settle_later()
+    request_render()
 end
 
 local function play()
@@ -446,7 +515,7 @@ local function remove()
         if a.id == it.id then table.remove(s.all, i); break end
     end
     s.sel = math.max(1, math.min(s.sel, #s.items))
-    render()
+    request_render()
 end
 
 -- Esc: clear filter, then leave search results, then the usual "exit fullscreen"
@@ -472,7 +541,7 @@ local function hover(_, pos)
             local idx = s.top * o.cols + slot + 1
             if s.items[idx] and idx ~= s.sel then
                 s.sel = idx
-                render()
+                request_render()
             end
             return
         end
@@ -556,6 +625,12 @@ local GRID_KEYS = {
     { "k", function() move(-o.cols) end }, { "UP",    function() move(-o.cols) end },
     { "j", function() move(o.cols) end },  { "DOWN",  function() move(o.cols) end },
     { "ENTER", play }, { "KP_ENTER", play },
+    { "PGDWN", function() local L = layout(); if L then move(L.per) end end },
+    { "PGUP",  function() local L = layout(); if L then move(-L.per) end end },
+    { "HOME",  function() move(-#s.items) end },
+    { "END",   function() move(#s.items) end },
+    { "WHEEL_DOWN", function() scroll(1) end },
+    { "WHEEL_UP",   function() scroll(-1) end },
     { "x", remove },
     { "r", function() load() end },
     { "/", function() start_input("filter") end },
@@ -574,8 +649,6 @@ unbind_grid = function()
 end
 
 bind_grid()
-
--- mp.observe_property("mouse-pos", "native", hover)
 
 local resize_timer
 mp.observe_property("osd-dimensions", "native", function()
