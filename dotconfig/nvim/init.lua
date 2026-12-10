@@ -1,8 +1,9 @@
--- epic experimental ui
-require("vim._core.ui2").enable({ msg = { targets = "msg", msg = { timeout = 3000 } } })
-
-----------------------------------opts---------------------------------
-
+--
+-- OPTIONS
+-- OPTIONS
+-- OPTIONS
+--
+require("vim._core.ui2").enable({ msg = { targets = "msg" } })
 vim.o.background = "dark"
 vim.cmd.colorscheme("habamax")
 vim.o.shortmess = "aoOstTAIcCq"
@@ -20,6 +21,7 @@ vim.o.mouse = ""
 vim.o.number = true
 vim.o.relativenumber = true
 vim.o.scrolloff = 999
+vim.o.scrolloffpad = 1
 vim.o.shiftwidth = 4
 vim.o.tabstop = 4
 vim.o.expandtab = true
@@ -29,7 +31,7 @@ vim.o.splitbelow = true
 vim.o.splitright = true
 vim.o.swapfile = false
 vim.o.timeoutlen = 500
-vim.o.undodir = vim.fn.expand("~/.cache/undodir/")
+vim.o.undodir = "~/.cache/undodir/"
 vim.o.undofile = true
 vim.o.updatetime = 250
 vim.o.winborder = "bold"
@@ -42,67 +44,69 @@ vim.o.textwidth = 80
 vim.o.formatoptions = "cro"
 vim.o.cmdheight = 0
 
-----------------------------------statusline---------------------------------
+vim.filetype.add({ extension = { manim = "dosini" } })
+vim.filetype.add({ extension = { slangh = "shaderslang" } })
+
+--
+-- STATUSLINE
+-- STATUSLINE
+-- STATUSLINE
+--
+
+vim.api.nvim_set_hl(0, "StatusMacro", { fg = "#1C1C1C", bold = true })
 
 function Macro()
-	local macroaddr = vim.fn.reg_recording()
-	if macroaddr ~= "" then
-		return "%#Macro#@" .. macroaddr .. "%*"
-	else
+	local reg = vim.fn.reg_recording()
+	if reg == "" then
 		return ""
 	end
+	return " %#StatusMacro#@" .. reg .. "%*"
 end
 
-vim.o.statusline = table.concat({
-	"%<%f %h%w%m%r ",
-	"%{%v:lua.Macro()%}",
-	"%=",
-	"%{% luaeval('(package.loaded[''vim.ui''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''' ')%}",
-	"%{% &showcmdloc == 'statusline' ? '%-10.S ' : '' %}",
-	"%{% exists('b:keymap_name') ? '<'..b:keymap_name..'> ' : '' %}",
-	"%{% &busy > 0 ? '◐ ' : '' %}",
-	"%{% &ruler ? ( &rulerformat == '' ? '%-14.(%l,%c%V%) %P' : &rulerformat ) : '' %}",
+vim.o.statusline = "%<%f%{%v:lua.Macro()%} %h%w%m%r%=%-14.(%l,%c%V%) %P"
+
+--
+-- AUTOCMD
+-- AUTOCMD
+-- AUTOCMD
+--
+
+vim.api.nvim_create_autocmd({ "RecordingEnter", "RecordingLeave" }, {
+	callback = function()
+		vim.schedule(function()
+			vim.cmd.redrawstatus()
+		end)
+	end,
 })
-
-vim.schedule(function()
-	vim.g.tpipeline_autoembed = 0
-	vim.g.tpipeline_statusline = vim.o.statusline
-end)
-----------------------------------autocmd---------------------------------
-
-local autocmd = vim.api.nvim_create_autocmd
 
 -- No [process existed blah blah garbage] please thanks
-vim.api.nvim_clear_autocmds({
-	group = "nvim.terminal",
-	event = "TermClose",
-})
+vim.api.nvim_clear_autocmds({ group = "nvim.terminal", event = "TermClose" })
 
-autocmd("BufReadPost", {
+vim.api.nvim_create_autocmd("BufReadPost", {
 	pattern = "*",
 	desc = "Open file at the last position it was edited earlier",
 	command = 'silent! normal! g`"zv',
 })
 
-local function starts_with(str, prefix)
-	return string.sub(str, 1, string.len(prefix)) == prefix
-end
-
--- special commands for dapui buffers
-autocmd({ "FileType" }, {
-	pattern = { "dap-view", "dap-view-term", "dap-repl" }, -- dap-repl is set by `nvim-dap`
-	callback = function(args)
-		vim.keymap.set("n", "q", "<C-w>q", { buffer = args.buf })
+vim.api.nvim_create_autocmd("FileType", {
+	group = vim.api.nvim_create_augroup("manim", { clear = true }),
+	pattern = "dosini",
+	callback = function(ev)
+		if not vim.api.nvim_buf_get_name(ev.buf):match("%.manim$") then
+			return
+		end
+		vim.bo[ev.buf].commentstring = "# %s"
+		vim.bo[ev.buf].comments = ":#"
 	end,
 })
 
-autocmd({ "FileType" }, {
+vim.api.nvim_create_autocmd({ "FileType" }, {
 	pattern = "rust",
 	callback = function(args)
 		local compile = "cargo c --tests --all-features"
 		local test = 'cargo nextest run --all-features --max-fail="10:immediate"'
 
-		vim.o.makeprg = compile
+		vim.bo.makeprg = compile
 		vim.opt_local.errorformat = {
 			"%.%# panicked at %f:%l:%c:", -- cargo test
 			"%.%# --> %f:%l:%c", -- cargo check/build
@@ -111,236 +115,59 @@ autocmd({ "FileType" }, {
 		}
 
 		vim.keymap.set("n", "t", function()
-			vim.o.makeprg = starts_with(vim.o.makeprg, "cargo c") and test or compile
-			vim.notify("makeprg is now " .. vim.o.makeprg, vim.log.levels.INFO)
+			local bo = vim.bo[args.buf]
+			bo.makeprg = vim.startswith(bo.makeprg, "cargo c") and test or compile
+			vim.notify("makeprg is now " .. bo.makeprg)
 		end, { buffer = args.buf, silent = true })
 	end,
 })
 
-autocmd({ "FileType" }, {
-	pattern = "zig",
-	callback = function(args)
-		local compile = "zig build --summary none --color off --error-style minimal -freference-trace=20"
-		local test = "zig build test --summary none --color off --error-style minimal -freference-trace=20"
-
-		vim.o.makeprg = compile
-		vim.opt.errorformat = {
-			"%f:%l:%c: %t%*[^:]: %m",
-			"%f:%l:%c: %m",
-			"     %m: %f:%l:%c",
-		}
-
-		vim.keymap.set("n", "t", function()
-			vim.o.makeprg = starts_with(vim.o.makeprg, "zig build t") and compile or test
-			vim.notify("makeprg is now " .. vim.o.makeprg, vim.log.levels.INFO)
-		end, { buffer = args.buf, silent = true })
-	end,
-})
-
-autocmd({ "FileType" }, {
-	pattern = { "odin", "slang" },
-	callback = function(ev)
-        local ok, stats = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(ev.buf))
-        if ok and stats and stats.size > 100 * 1024 then
-            vim.treesitter.stop(ev.buf)
-            vim.lsp.enable("ols", true)
-        else
-            vim.treesitter.start(ev.buf)
-            vim.lsp.enable("ols", false)
-        end
-		vim.opt.errorformat = {
+vim.api.nvim_create_autocmd({ "FileType" }, {
+	pattern = { "odin", "slang", "shaderslang" },
+	callback = function()
+		vim.opt_local.errorformat = {
 			"  --> %f:%l:%c", -- the slang compiler
 			"%f(%l:%c) %m", -- the odin compiler
 		}
 	end,
 })
 
-autocmd("FileType", {
-  pattern = { "go", "gomod", "gosum", "gowork" },
-  callback = function(ev)
-      vim.treesitter.start(ev.buf)
-      vim.opt_local.errorformat = {
-          "vet: %f:%l:%c: %m",
-          "%f:%l:%c: %m",
-          "%f:%l: %m",
-          "%-G#%.%#",
-          "%-G#%.%#",
-      }
-  end,
+vim.api.nvim_create_autocmd("FileType", {
+	pattern = { "go", "gomod", "gosum", "gowork" },
+	callback = function(ev)
+		vim.opt_local.errorformat = {
+			"vet: %f:%l:%c: %m",
+			"%f:%l:%c: %m",
+			"%f:%l: %m",
+			"%-G#%.%#",
+			"%-G#%.%#",
+		}
+	end,
 })
 
-
-vim.cmd("autocmd TextYankPost * silent! lua vim.hl.on_yank {higroup='Visual', timeout=100}")
-
-----------------------------------lsp---------------------------------
-
-local function switch_source_header(bufnr, client)
-	local method_name = "textDocument/switchSourceHeader"
-	---@diagnostic disable-next-line:param-type-mismatch
-	if not client or not client:supports_method(method_name) then
-		return vim.notify(
-			("method %s is not supported by any servers active on the current buffer"):format(method_name)
-		)
-	end
-	local params = vim.lsp.util.make_text_document_params(bufnr)
-	---@diagnostic disable-next-line:param-type-mismatch
-	client:request(method_name, params, function(err, result)
-		if err then
-			error(tostring(err))
-		end
-		if not result then
-			vim.notify("corresponding file cannot be determined")
+vim.api.nvim_create_autocmd("FileType", {
+	callback = function(ev)
+		local ok, st = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(ev.buf))
+		if ok and st and st.size > 100 * 1024 then
 			return
 		end
-		vim.cmd.edit(vim.uri_to_fname(result))
-	end, bufnr)
-end
+		pcall(vim.treesitter.start, ev.buf)
+	end,
+})
 
-local function symbol_info(bufnr, client)
-	local method_name = "textDocument/symbolInfo"
-	---@diagnostic disable-next-line:param-type-mismatch
-	if not client or not client:supports_method(method_name) then
-		return vim.notify("Clangd client not found", vim.log.levels.ERROR)
-	end
-	local win = vim.api.nvim_get_current_win()
-	local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
-	---@diagnostic disable-next-line:param-type-mismatch
-	client:request(method_name, params, function(err, res)
-		if err or #res == 0 then
-			-- Clangd always returns an error, there is no reason to parse it
-			return
-		end
-		local container = string.format("container: %s", res[1].containerName) ---@type string
-		local name = string.format("name: %s", res[1].name) ---@type string
-		vim.lsp.util.open_floating_preview({ name, container }, "", {
-			height = 2,
-			width = math.max(string.len(name), string.len(container)),
-			focusable = false,
-			focus = false,
-			title = "Symbol Info",
-		})
-	end, bufnr)
-end
+vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
+	callback = function()
+		vim.hl.hl_op({ higroup = "Visual", timeout = 100 })
+	end,
+})
 
-local lsp_configs = {
-	["clangd"] = {
-		enable = true,
-		cmd = { "clangd" },
-		root_markers = {
-			".clangd",
-			".clang-tidy",
-			".clang-format",
-			"compile_commands.json",
-			"compile_flags.txt",
-			"configure.ac",
-			".git",
-		},
-		filetypes = { "c", "cpp", "objc", "objcpp", "cuda" },
-		capabilities = {
-			offsetEncoding = { "utf-8", "utf-16" },
-			textDocument = { completion = { editsNearCursor = true } },
-		},
-		on_init = function(client, init_result)
-			if init_result.offsetEncoding then
-				client.offset_encoding = init_result.offsetEncoding
-			end
-		end,
-		on_attach = function(client, bufnr)
-			vim.api.nvim_buf_create_user_command(bufnr, "LspClangdSwitchSourceHeader", function()
-				switch_source_header(bufnr, client)
-			end, { desc = "Switch between source/header" })
-
-			vim.api.nvim_buf_create_user_command(bufnr, "LspClangdShowSymbolInfo", function()
-				symbol_info(bufnr, client)
-			end, { desc = "Show symbol info" })
-		end,
-	},
-
-	["luals"] = {
-		enable = true,
-		cmd = { "lua-language-server" },
-		filetypes = { "lua" },
-		settings = {
-			Lua = {
-				runtime = { version = "LuaJIT" },
-				diagnostics = { globals = { "vim", "hl" } },
-				workspace = {
-					checkThirdParty = false, -- don't prompt about love2d/etc
-				},
-				telemetry = { enable = false },
-			},
-		},
-		-- Read the runtimepath when the server starts, not when this file is parsed:
-		-- vim.pack.add() runs further down, so plugins (dap etc.) weren't in the library yet.
-		before_init = function(_, config)
-			config.settings.Lua.workspace.library = vim.api.nvim_get_runtime_file("", true)
-		end,
-	},
-
-	["rust_analyzer"] = {
-		enable = true,
-		cmd = { "rust-analyzer" },
-		filetypes = { "rust" },
-		single_file_support = true,
-		capabilities = {
-			experimental = {
-				serverStatusNotification = true,
-			},
-		},
-		before_init = function(init_params, config)
-			-- See https://github.com/rust-lang/rust-analyzer/blob/eb5da56d839ae0a9e9f50774fa3eb78eb0964550/docs/dev/lsp-extensions.md?plain=1#L26
-			if config.settings and config.settings["rust-analyzer"] then
-				init_params.initializationOptions = config.settings["rust-analyzer"]
-			end
-		end,
-	},
-
-	["odin"] = {
-		enable = true,
-		cmd = { "ols" },
-		filetypes = { "odin" },
-		init_options = {
-			enable_snippets = true,
-			enable_procedure_snippet = true,
-		},
-	},
-
-	["zls"] = {
-		enable = true,
-		cmd = { "zls" },
-		filetypes = { "zig", "zir" },
-		root_markers = { "zls.json", "build.zig", ".git" },
-		workspace_required = false,
-	},
-
-    ["gopls"] = {
-		enable = true,
-        cmd = { "gopls" },
-        filetypes = { "go", "gomod", "gowork", "gotmpl" },
-        settings = {
-            analyses = { unusedparams = true, },
-            staticcheck = true,
-            gofumpt = true,
-        }
-    },
-}
-
-for l, c in pairs(lsp_configs) do
-	vim.lsp.config[l] = c
-	if c.enable then
-		vim.lsp.enable(l)
-	end
-end
-
-----------------------------------keymap---------------------------------
+--
+-- KEYMAPS
+-- KEYMAPS
+-- KEYMAPS
+--
 
 local map = vim.keymap.set
-
-vim.g.tmux_navigator_no_mappings = 1
-map("n", "<m-h>", "<cmd>TmuxNavigateLeft<cr>", { noremap = true, silent = true })
-map("n", "<m-j>", "<cmd>TmuxNavigateDown<cr>", { noremap = true, silent = true })
-map("n", "<m-k>", "<cmd>TmuxNavigateUp<cr>", { noremap = true, silent = true })
-map("n", "<m-l>", "<cmd>TmuxNavigateRight<cr>", { noremap = true, silent = true })
 
 map("n", "gC", function()
 	local cmt = vim.bo.commentstring
@@ -363,6 +190,8 @@ map("n", "gC", function()
 	vim.api.nvim_win_set_cursor(0, { row + 1, #(cmt .. " ") })
 	vim.cmd("startinsert!")
 end, { noremap = true, silent = true, desc = "triple comment" })
+
+vim.keymap.set("n", "<leader>l", "<cmd>Lazy<cr>")
 
 map("n", "<leader>c", function()
 	local loc = vim.fn.expand("%:p")
@@ -387,8 +216,9 @@ map("n", "M", function()
 	if makecmd:len() > 0 then
 		vim.notify('makecmd = "' .. makecmd .. '"')
 		vim.o.makeprg = makecmd
+		vim.bo.makeprg = makecmd
 	end
-end, { desc = "set make cmd for project", noremap = true })
+end, { desc = "set make cmd", noremap = true })
 
 map(
 	"n",
@@ -397,7 +227,7 @@ map(
 	{ desc = "grep 'TODO:'s", silent = true, noremap = true }
 )
 
-map({ "n", "v" }, "<leader>s", function()
+map({ "n", "v" }, "<c-s>", function()
 	local name = vim.api.nvim_buf_get_name(0)
 	if name == "" then
 		pcall(function()
@@ -406,7 +236,7 @@ map({ "n", "v" }, "<leader>s", function()
 	else
 		vim.cmd("silent update")
 	end
-end, { desc = "Smart write" })
+end, { desc = "Smart Save" })
 
 map("n", "<c-j>", ":move+1<cr>", { noremap = true, silent = true, desc = "move line down" })
 map("v", "<c-j>", ":move '>+1<cr> gv", { noremap = true, silent = true, desc = "move line down" })
@@ -442,319 +272,296 @@ map(
 	{ desc = "grep current visual selection" }
 )
 
--- telescope stuff
-map("n", "<leader><leader>", "<cmd>Telescope find_files hidden=true<cr>", { desc = "find files" })
-map("n", "<leader>tt", "<cmd>Telescope<cr>", { desc = "search telescope commands" })
-map("n", "<leader>fc", "<cmd>Telescope commands<cr>", { desc = "search nvim commands" })
-map("n", "<leader>ff", "<cmd>Telescope live_grep<cr>", { desc = "search cwd" })
-map("n", "<leader>fh", "<cmd>Telescope help_tags<cr>", { desc = "search help tags into float window" })
-map("n", "<leader>fk", "<cmd>Telescope keymaps<cr>", { desc = "search keymaps" })
-map("n", "<leader>fm", "<cmd>Telescope man_pages<cr>", { desc = "search marks" })
-map("n", "<leader>fb", "<cmd>Telescope buffers<cr>", { desc = "search open buffers" })
-map("n", "<leader>fo", "<cmd>Telescope oldfiles<cr>", { desc = "search recent files" })
-map("n", "<leader>ft", "<cmd>Telescope diagnostics<cr>", { desc = "search trouble for document" })
-map("n", "<leader>t", "<cmd>Telescope lsp_type_definitions<cr>", { desc = "search type definition" })
-map("n", "<leader>fs", "<cmd>Telescope lsp_document_symbols<cr>", { desc = "search lsp symbols in current file" })
-map("n", "<leader>fS", "<cmd>Telescope lsp_workspace_symbols<cr>", { desc = "search lsp symbols in current project" })
-map("n", "gi", "<cmd>Telescope lsp_implementations<cr>", { desc = "search methods for type" })
 map({ "n", "v" }, "<leader>a", function()
 	vim.lsp.buf.code_action({})
 end, { desc = "code actions" })
 
-map("n", "<space>e", function()
-	vim.cmd("edit " .. (vim.fn.expand("%:p:h") ~= "" and vim.fn.expand("%:p:h") or "."))
-end, { desc = "File tree" })
+--
+-- PACKAGES
+-- PACKAGES
+-- PACKAGES
+--
 
--- nvim DAP stuff
-map("n", "<leader>b", "<cmd>DapToggleBreakpoint<cr>", { desc = "toggle breakpoint" })
-map("n", "<c-right>", "<cmd>DapContinue<cr>", { desc = "continue until next breakpoint" })
-map("n", "<right>", "<cmd>DapStepInto<cr>", { desc = "dap step into" })
-map("n", "<down>", "<cmd>DapStepOver<cr>", { desc = "dap step over" })
-map("n", "<up>", "<cmd>DapStepOut<cr>", { desc = "dap step out" })
+local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
+if not (vim.uv or vim.loop).fs_stat(lazypath) then
+	local lazyrepo = "https://github.com/folke/lazy.nvim.git"
+	local out = vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
+	if vim.v.shell_error ~= 0 then
+		vim.api.nvim_echo({
+			{ "Failed to clone lazy.nvim:\n", "ErrorMsg" },
+			{ out, "WarningMsg" },
+			{ "\nPress any key to exit..." },
+		}, true, {})
+		vim.fn.getchar()
+		os.exit(1)
+	end
+end
+vim.opt.rtp:prepend(lazypath)
 
-----------------------------------plugins---------------------------------
-vim.pack.add({
-	"https://github.com/vimpostor/vim-tpipeline",
-	"https://github.com/nvim-treesitter/nvim-treesitter",
-	"https://github.com/nvim-lua/plenary.nvim",
-	"https://github.com/christoomey/vim-tmux-navigator",
-	"https://github.com/nvim-tree/nvim-web-devicons",
-	"https://github.com/nvim-telescope/telescope-ui-select.nvim",
-	"https://github.com/nvim-telescope/telescope.nvim",
-	"https://github.com/nvim-tree/nvim-web-devicons",
-	"https://github.com/stevearc/oil.nvim",
-	"https://github.com/igorlfs/nvim-dap-view",
-	"https://github.com/mfussenegger/nvim-dap",
-	"https://github.com/stevearc/conform.nvim",
-	"https://github.com/brenoprata10/nvim-highlight-colors",
-	"https://github.com/mason-org/mason.nvim",
-})
-
-local PluginLoaderGroup = vim.api.nvim_create_augroup("Pack", { clear = true })
-
--- init oil straight away
-require("oil").setup({
-	columns = { "icon", "size" },
-	delete_to_trash = true,
-	skip_confirm_for_simple_edits = true,
-	prompt_save_on_select_new_entry = true,
-	cleanup_delay_ms = 2000,
-	lsp_file_methods = {
-		enabled = true,
-		timeout_ms = 1000,
-		autosave_changes = true,
-	},
-	constrain_cursor = "editable",
-	watch_for_changes = true,
-	keymaps = {
-		["gh"] = { "actions.show_help", mode = "n" },
-		["<CR>"] = "actions.select",
-		["<leader>v"] = { "actions.select", opts = { vertical = true } },
-		["<leader>h"] = { "actions.select", opts = { horizontal = true } },
-		["<leader>p"] = "actions.preview",
-		["<C-l>"] = "actions.refresh",
-		["<leader>."] = { "actions.toggle_hidden", mode = "n" },
-	},
-	use_default_keymaps = false,
-	view_options = {
-		show_hidden = true,
-		is_hidden_file = function(name)
-			return name:match("^%.") ~= nil
-		end,
-		-- This function defines what will never be shown, even when `show_hidden` is set
-		is_always_hidden = function()
-			return false
-		end,
-		natural_order = "fast",
-		case_insensitive = false,
-		sort = { { "type", "asc" }, { "name", "asc" } },
-		highlight_filename = function()
-			return nil
-		end,
-	},
-})
-
-autocmd("FileType", {
-	desc = "mason init",
-	group = PluginLoaderGroup,
-	once = true,
-	callback = function()
-		require("mason").setup({})
-	end,
-})
-
----------------------------------- completion ---------------------------------
-vim.o.completeopt = "menuone,noselect,popup,fuzzy"
-vim.o.pumheight = 10
-
-vim.api.nvim_create_autocmd("LspAttach", {
-	callback = function(ev)
-		local client = assert(vim.lsp.get_client_by_id(ev.data.client_id))
-		local cp = client.server_capabilities.completionProvider
-		if not cp then return end
-		cp.triggerCharacters = cp.triggerCharacters or {}
-		if not vim.list_contains(cp.triggerCharacters, "a") then
-			vim.list_extend(cp.triggerCharacters, vim.split("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_.", ""))
-		end
-		vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true })
-	end,
-})
-
-vim.o.wildmode = "noselect:lastused,full"
-vim.o.wildoptions = "pum"
-vim.api.nvim_create_autocmd("CmdlineChanged", { pattern = ":", callback = function() vim.fn.wildtrigger() end })
-
---------------------------------- treesitter ---------------------------------
-autocmd("BufAdd", {
-	desc = "treesitter start",
-	group = PluginLoaderGroup,
-	once = true,
-	callback = function()
-		require("nvim-treesitter").setup({
-			highlight = {
-				enable = true,
-				disable = function()
-					local ok, stats = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(0))
-					if ok and stats and stats.size > 100 * 1024 then
-						vim.notify("disabling treesitter")
-						return true
+require("lazy").setup({
+	checker = { enabled = true },
+	spec = {
+		{
+			"stevearc/oil.nvim",
+			dependencies = { { "nvim-tree/nvim-web-devicons", opts = {} } },
+			event = "VeryLazy",
+			init = function()
+				if vim.fn.argc() == 1 then
+					local st = vim.uv.fs_stat(vim.fn.argv(0))
+					if st and st.type == "directory" then
+						require("lazy").load({ plugins = { "oil.nvim" } })
 					end
-				end,
+				end
+			end,
+			keys = {
+				{ "<leader>e", "<cmd>Oil<cr>", desc = "File tree" },
 			},
-			indent = { enable = true },
-			auto_install = true,
-			sync_install = true,
-		})
-	end,
-})
-
-autocmd("BufAdd", {
-	desc = "telescope setup",
-	group = PluginLoaderGroup,
-	once = true,
-	callback = function()
-		require("telescope").setup({
-			defaults = { file_ignore_patterns = { "^.git/" } },
-			extensions = {
-				["ui-select"] = require("telescope.themes").get_dropdown({}),
-			},
-		})
-		require("telescope").load_extension("ui-select")
-	end,
-})
-
-autocmd("FileType", {
-	desc = "dap setup",
-	pattern = { "zig", "odin" },
-	group = PluginLoaderGroup,
-	once = true,
-	callback = function()
-		local dapview = require("dap-view")
-		dapview.setup()
-		local dap = require("dap")
-		dap.listeners.before.attach.dapui_config = function()
-			dapview.open()
-		end
-		dap.listeners.before.launch.dapui_config = function()
-			dapview.open()
-		end
-		dap.adapters.lldb = {
-			type = "executable",
-			command = "codelldb",
-			name = "lldb",
-		}
-		-- setup a debugger config for zig projects
-		dap.configurations.zig = {
-			{
-				name = "Launch",
-				type = "lldb",
-				request = "launch",
-				program = function()
-					local result = vim.fn.systemlist({
-						"fd",
-						"-I1agtx",
-						vim.fn.fnamemodify(vim.fn.getcwd(), ":t"),
-					})
-
-					return result[1] or vim.fn.input("Path to executable: ", vim.fn.getcwd() .. "/", "file")
-				end,
-				cwd = "${workspaceFolder}",
-				stopOnEntry = false,
-				args = {},
-			},
-		}
-
-		dap.configurations.odin = {
-			{
-				name = "Launch",
-				type = "lldb",
-				request = "launch",
-				program = function()
-					local result = vim.fn.systemlist({
-						"fd",
-						"-I1agtx",
-						vim.fn.fnamemodify(vim.fn.getcwd(), ":t"),
-					})
-
-					return result[1] or vim.fn.input("Path to executable: ", vim.fn.getcwd() .. "/", "file")
-				end,
-				cwd = "${workspaceFolder}",
-				stopOnEntry = false,
-				args = {},
-			},
-		}
-	end,
-})
-
-autocmd("BufAdd", {
-	desc = "conform setup",
-	group = PluginLoaderGroup,
-	once = true,
-	callback = function()
-		vim.keymap.set("n", "<c-f>", function()
-			require("conform").format({ lsp_format = "fallback", timeout_ms = 500 })
-		end)
-		require("conform").setup({
-			formatters = {
-				["clang-format-custom"] = {
-					command = "clang-format",
-					args = { "--style=Microsoft" },
-					stdin = true,
+			---@module 'oil'
+			---@type oil.SetupOpts
+			opts = {
+				columns = { "icon", "size" },
+				delete_to_trash = true,
+				skip_confirm_for_simple_edits = true,
+				prompt_save_on_select_new_entry = true,
+				cleanup_delay_ms = 2000,
+				lsp_file_methods = {
+					enabled = true,
+					timeout_ms = 1000,
+					autosave_changes = true,
 				},
-				json = {
-					command = "jq",
-					args = { "-S", "--indent", "2" },
-					stdin = true,
+				constrain_cursor = "editable",
+				watch_for_changes = true,
+				keymaps = {
+					["gh"] = { "actions.show_help", mode = "n" },
+					["<CR>"] = "actions.select",
+					["<leader>v"] = { "actions.select", opts = { vertical = true } },
+					["<leader>h"] = { "actions.select", opts = { horizontal = true } },
+					["<leader>p"] = "actions.preview",
+					["<C-l>"] = "actions.refresh",
+					["<leader>."] = { "actions.toggle_hidden", mode = "n" },
 				},
-				odinfmt = {
-					-- Change where to find the command if it isn't in your path.
-					command = "odinfmt",
-					args = { "-stdin" },
-					stdin = true,
+				use_default_keymaps = false,
+				view_options = {
+					show_hidden = true,
+					is_hidden_file = function(name)
+						return name:match("^%.") ~= nil
+					end,
+					-- This function defines what will never be shown, even when `show_hidden` is set
+					is_always_hidden = function()
+						return false
+					end,
+					natural_order = "fast",
+					case_insensitive = false,
+					sort = { { "type", "asc" }, { "name", "asc" } },
+					highlight_filename = function()
+						return nil
+					end,
 				},
 			},
-			notify_on_error = false,
-			formatters_by_ft = {
-				["_"] = { "trim_whitespace" },
-				bash = { "shfmt" },
-				-- c = { "clang-format-custom", lsp_format = "fallback" },
-				-- cpp = { "clang-format", lsp_format = "fallback" },
-				go = { "gofmt" },
-				html = { "superhtml" },
-				json = { "json" },
-				odin = { "odinfmt" },
-				lua = { "stylua" },
-				rust = { "rustfmt", lsp_format = "fallback" },
-				sh = { "shfmt" },
-				toml = { "taplo" },
-				-- python = { "ruff_format" },
-				zig = { "zigfmt" },
-				zsh = { "shfmt" },
-				markdown = { "rumdl" },
-				glsl = { "clang-format-custom", lsp_format = "fallback" },
+		},
+
+		{
+			"nvim-treesitter/nvim-treesitter",
+			lazy = false,
+			build = ":TSUpdate",
+		},
+
+		{
+			"christoomey/vim-tmux-navigator",
+			init = function()
+				vim.g.tmux_navigator_no_mappings = 1
+			end,
+			cmd = {
+				"TmuxNavigateLeft",
+				"TmuxNavigateDown",
+				"TmuxNavigateUp",
+				"TmuxNavigateRight",
+				"TmuxNavigatePrevious",
+				"TmuxNavigatorProcessList",
 			},
-		})
-	end,
+			keys = {
+				{ "<m-h>", "<cmd>TmuxNavigateLeft<cr>", silent = true, desc = "tmux/window left" },
+				{ "<m-j>", "<cmd>TmuxNavigateDown<cr>", silent = true, desc = "tmux/window down" },
+				{ "<m-k>", "<cmd>TmuxNavigateUp<cr>", silent = true, desc = "tmux/window up" },
+				{ "<m-l>", "<cmd>TmuxNavigateRight<cr>", silent = true, desc = "tmux/window right" },
+			},
+		},
+
+		{
+			"nvim-telescope/telescope.nvim",
+			version = "*",
+			dependencies = {
+				"nvim-telescope/telescope-ui-select.nvim",
+				"nvim-lua/plenary.nvim",
+				{ "nvim-telescope/telescope-fzf-native.nvim", build = "make" },
+			},
+			cmd = { "Telescope" },
+			init = function()
+				vim.ui.select = function(...)
+					require("lazy").load({ plugins = { "telescope.nvim" } })
+					return vim.ui.select(...)
+				end
+			end,
+			config = function()
+				local telescope = require("telescope")
+				telescope.setup({
+					defaults = { file_ignore_patterns = { "^.git/" } },
+					extensions = {
+						["ui-select"] = require("telescope.themes").get_dropdown({}),
+					},
+				})
+				telescope.load_extension("ui-select")
+			end,
+			keys = {
+				{ "<leader><leader>", "<cmd>Telescope find_files hidden=true<cr>", desc = "find files" },
+				{ "<leader>tt", "<cmd>Telescope<cr>", desc = "search telescope commands" },
+				{ "<leader>fc", "<cmd>Telescope commands<cr>", desc = "search nvim commands" },
+				{ "<leader>ff", "<cmd>Telescope live_grep<cr>", desc = "search cwd" },
+				{ "<leader>fh", "<cmd>Telescope help_tags<cr>", desc = "search help tags" },
+				{ "<leader>fk", "<cmd>Telescope keymaps<cr>", desc = "search keymaps" },
+				{ "<leader>fm", "<cmd>Telescope man_pages<cr>", desc = "search man pages" },
+				{ "<leader>fb", "<cmd>Telescope buffers<cr>", desc = "search open buffers" },
+				{ "<leader>fo", "<cmd>Telescope oldfiles<cr>", desc = "search recent files" },
+				{ "<leader>ft", "<cmd>Telescope diagnostics<cr>", desc = "search diagnostics" },
+				{ "<leader>t", "<cmd>Telescope lsp_type_definitions<cr>", desc = "search type definition" },
+				{
+					"<leader>fs",
+					"<cmd>Telescope lsp_document_symbols<cr>",
+					desc = "search lsp symbols in current file",
+				},
+				{
+					"<leader>fS",
+					"<cmd>Telescope lsp_workspace_symbols<cr>",
+					desc = "search lsp symbols in current project",
+				},
+				{ "gi", "<cmd>Telescope lsp_implementations<cr>", desc = "search methods for type" },
+			},
+		},
+
+		{
+			"neovim/nvim-lspconfig",
+			lazy = false,
+			config = function()
+				vim.lsp.config("lua_ls", {
+					settings = {
+						Lua = {
+							runtime = { version = "LuaJIT" },
+							diagnostics = { globals = { "vim", "hl" } },
+							workspace = { checkThirdParty = false },
+							telemetry = { enable = false },
+						},
+					},
+					before_init = function(_, config)
+						config.settings.Lua.workspace.library = vim.api.nvim_get_runtime_file("", true)
+					end,
+				})
+				vim.lsp.config("ols", {
+					init_options = { enable_snippets = true, enable_procedure_snippet = true },
+				})
+				vim.lsp.config("gopls", {
+					settings = { gopls = { analyses = { unusedparams = true }, staticcheck = true, gofumpt = true } },
+				})
+
+				vim.lsp.enable({ "clangd", "lua_ls", "rust_analyzer", "ols", "zls", "gopls" })
+			end,
+		},
+
+		{
+			"saghen/blink.cmp",
+			version = "1.*",
+			dependencies = { "rafamadriz/friendly-snippets" },
+			build = "cargo build --release",
+			event = { "BufReadPre", "BufNewFile", "CmdlineEnter" },
+			---@module 'blink.cmp'
+			---@type blink.cmp.Config
+			opts = {
+				keymap = {
+					preset = "default",
+					["<C-n>"] = { "select_next", "show", "fallback" },
+					["<C-p>"] = { "select_prev", "show", "fallback" },
+				},
+				completion = { documentation = { auto_show = false } },
+				sources = { default = { "lsp", "path", "snippets", "buffer" } },
+				fuzzy = { implementation = "rust" },
+			},
+			config = function(_, opts)
+				local blink = require("blink.cmp")
+				blink.setup(opts)
+				vim.lsp.config("*", { capabilities = blink.get_lsp_capabilities() })
+			end,
+		},
+
+		{
+			"stevearc/conform.nvim",
+			cmd = { "ConformInfo" },
+			keys = {
+				{
+					"<c-f>",
+					function()
+						require("conform").format({ lsp_format = "fallback", timeout_ms = 500 })
+					end,
+					desc = "format buffer",
+				},
+			},
+			opts = {
+				notify_on_error = false,
+				formatters = {
+					["clang-format-custom"] = { command = "clang-format", args = { "--style=Microsoft" }, stdin = true },
+					json = { command = "jq", args = { "-S", "--indent", "2" }, stdin = true },
+					odinfmt = { command = "odinfmt", args = { "-stdin" }, stdin = true },
+				},
+				formatters_by_ft = {
+					["_"] = { "trim_whitespace" },
+					bash = { "shfmt" },
+					c = { "clang-format-custom", lsp_format = "fallback" },
+					cpp = { "clang-format", lsp_format = "fallback" },
+					go = { "gofmt" },
+					html = { "superhtml" },
+					json = { "json" },
+					odin = { "odinfmt" },
+					lua = { "stylua" },
+					rust = { "rustfmt", lsp_format = "fallback" },
+					sh = { "shfmt" },
+					toml = { "taplo" },
+					python = { "ruff_format" },
+					zig = { "zigfmt" },
+					zsh = { "shfmt" },
+					markdown = { "rumdl" },
+					glsl = { "clang-format-custom", lsp_format = "fallback" },
+				},
+			},
+		},
+
+		{
+			"brenoprata10/nvim-highlight-colors",
+			event = { "BufReadPost", "BufNewFile" },
+			opts = {
+				render = "background",
+				enable_hex = true,
+				enable_short_hex = false,
+				enable_rgb = true,
+				enable_rgba = true,
+				enable_hsl = true,
+				enable_ansi = false,
+				enable_xterm256 = true,
+				enable_xtermTrueColor = true,
+				enable_hsl_without_function = false,
+				enable_var_usage = true,
+				enable_named_colors = false,
+				enable_tailwind = false,
+
+				exclude_filetypes = {},
+				exclude_buftypes = {},
+				exclude_buffer = function(bufnr)
+					return vim.fn.getfsize(vim.api.nvim_buf_get_name(bufnr)) > 100 * 1024
+				end,
+			},
+		},
+	},
 })
 
-vim.filetype.add({ extension = { manim = "dosini" } })
-vim.filetype.add({ extension = { slangh = "shaderslang" } })
-
-vim.api.nvim_create_autocmd("FileType", {
-  group = vim.api.nvim_create_augroup("manim", { clear = true }),
-  pattern = "dosini",
-  callback = function(ev)
-    if not vim.api.nvim_buf_get_name(ev.buf):match("%.manim$") then return end
-    vim.bo[ev.buf].commentstring = "# %s"
-    vim.bo[ev.buf].comments = ":#"
-  end, })
-
-
-require("nvim-highlight-colors").setup({
-	render = "background",
-	enable_hex = true,
-	enable_short_hex = false,
-	enable_rgb = true,
-	enable_rgba = true,
-	enable_hsl = true,
-	enable_ansi = false,
-	enable_xterm256 = true,
-	enable_xtermTrueColor = true,
-	enable_hsl_without_function = false,
-	enable_var_usage = true,
-	enable_named_colors = false,
-	enable_tailwind = false,
-
-	exclude_filetypes = {},
-	exclude_buftypes = {},
-	exclude_buffer = function(bufnr)
-		return vim.fn.getfsize(vim.api.nvim_buf_get_name(bufnr)) > 100 * 1024
-	end,
-})
-
-----------------------------------greeter---------------------------------
-
-local ascii_art = [[
+local ascii = vim.split(
+	[[
 ██ ▄█▀ ██▀███   ▄▄▄        ▄████
 ██▄█▒ ▓██ ▒ ██▒▒████▄     ██▒ ▀█▒
 ▓███▄░ ▓██ ░▄█ ▒▒██  ▀█▄  ▒██░▄▄▄░
@@ -764,140 +571,88 @@ local ascii_art = [[
 ░ ░▒ ▒░  ░▒ ░ ▒░  ▒   ▒▒ ░  ░   ░
 ░ ░░ ░   ░░   ░   ░   ▒   ░ ░   ░
 ░  ░      ░           ░  ░      ░
-]]
-local NamespaceGroup = vim.api.nvim_create_augroup("Greeter", { clear = true })
+]],
+	"\n",
+	{ trimempty = true }
+)
 
-autocmd("VimEnter", {
+local group = vim.api.nvim_create_augroup("Greeter", { clear = true })
+local ns = vim.api.nvim_create_namespace("greeter")
+
+vim.api.nvim_create_autocmd("VimEnter", {
 	desc = "Greeter",
 	once = true,
-	group = NamespaceGroup,
+	group = group,
 	callback = function()
-		local ascii = vim.split(ascii_art, "\n")
-
-		local function pad_str(padding, string)
-			return string.rep(" ", padding) .. string
-		end
-
-		local function count_utf_chars(str)
-			local count = 0
-			local i = 1
-			local len = #str
-			while i <= len do
-				local byte = str:byte(i)
-				if byte < 128 then
-					i = i + 1 -- ASCII byte
-				elseif byte < 224 then
-					i = i + 2 -- 2 byte character
-				elseif byte < 240 then
-					i = i + 3 -- 3 byte character
-				else
-					i = i + 4 -- 4 byte character
-				end
-				count = count + 1
-			end
-			return count
-		end
-
-		local function set_options(buf)
-			local opts = { scope = "local" }
-			local opt_values = {
-				["filetype"] = "greeter",
-				["buflisted"] = false,
-				["bufhidden"] = "wipe",
-				["buftype"] = "nofile",
-				["colorcolumn"] = "",
-				["relativenumber"] = false,
-				["number"] = false,
-				["list"] = false,
-				["signcolumn"] = "no",
-			}
-
-			for o, v in pairs(opt_values) do
-				vim.api.nvim_set_option_value(o, v, opts)
-			end
-
-			vim.api.nvim_set_current_buf(buf)
-		end
-
-		local function apply_highlights(buf, vertical_pad)
-			-- Apply highlight to each line of ASCII art
-			local ns = vim.api.nvim_create_namespace("my_ns")
-			vim.hl.range(buf, ns, "Constant", { vertical_pad, 0 }, { vertical_pad + #ascii - 1, 0 })
-
-			-- Highlight version line
-
-			local text_line = vertical_pad + #ascii
-
-			vim.hl.range(buf, ns, "Conceal", { text_line, 0 }, { text_line, -1 })
-		end
-
-		local function calc_ascii(vertical_pad, pad_cols)
-			local centered_ascii = {}
-
-			-- Add empty lines for vertical padding
-			for _ = 1, vertical_pad do
-				table.insert(centered_ascii, "")
-			end
-
-			-- Add ASCII lines with padding
-			for _, line in ipairs(ascii) do
-				local padded_line = pad_str(pad_cols, line)
-				table.insert(centered_ascii, padded_line)
-			end
-
-			return centered_ascii
-		end
-
-		local function greeter_draw(buf)
-			set_options(buf)
-			-- width
-			local screen_width = vim.api.nvim_get_option_value("columns", {})
-			local draw_width = count_utf_chars(ascii[1])
-			local pad_width = math.floor((screen_width - draw_width) / 2)
-			-- height
-			local screen_height = vim.api.nvim_get_option_value("lines", {})
-			local draw_height = #ascii + 1 -- Including version line
-			local pad_height = math.floor((screen_height - draw_height) / 2)
-
-			if not (screen_width >= draw_width + 2 and screen_height >= draw_height + 2) then
-				-- Only display if there is enough space
-				return
-			end
-
-			local centered_ascii = calc_ascii(pad_height, pad_width)
-			vim.api.nvim_buf_set_lines(buf, 0, -1, false, centered_ascii)
-			apply_highlights(buf, pad_height)
-		end
-
-		if #vim.v.argv > 2 then
+		-- only on a plain `nvim` (no files, no stdin, not a restored :restart session)
+		local buf = vim.api.nvim_get_current_buf()
+		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		if vim.fn.argc() > 0 or vim.api.nvim_buf_get_name(buf) ~= "" or #lines > 1 or lines[1] ~= "" then
 			return
 		end
 
-		local buf = vim.api.nvim_get_current_buf()
+		local footer = ""
+		local art_w = 0
+		for _, l in ipairs(ascii) do
+			art_w = math.max(art_w, vim.fn.strdisplaywidth(l))
+		end
 
-		autocmd("VimResized", {
-			buffer = buf,
-			desc = "Recalc and redraw greeter when window is resized",
-			group = NamespaceGroup,
+		for o, v in pairs({ filetype = "greeter", buflisted = false, bufhidden = "wipe", buftype = "nofile" }) do
+			vim.bo[buf][o] = v
+		end
+		for o, v in pairs({ colorcolumn = "", number = false, relativenumber = false, list = false, signcolumn = "no" }) do
+			vim.api.nvim_set_option_value(o, v, { scope = "local" })
+		end
+
+		local function draw()
+			if not vim.api.nvim_buf_is_valid(buf) then
+				return
+			end
+			vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+
+			local W, H = vim.o.columns, vim.o.lines
+			local h = #ascii + 2 -- art + blank line + footer
+			if W < art_w + 2 or H < h + 2 then
+				vim.api.nvim_buf_set_lines(buf, 0, -1, false, {}) -- too small: show nothing
+				return
+			end
+
+			local top = math.floor((H - h) / 2)
+			local out = {}
+			for _ = 1, top do
+				out[#out + 1] = ""
+			end
+			local left = string.rep(" ", math.floor((W - art_w) / 2))
+			for _, l in ipairs(ascii) do
+				out[#out + 1] = left .. l
+			end
+			out[#out + 1] = ""
+			out[#out + 1] = string.rep(" ", math.floor((W - vim.fn.strdisplaywidth(footer)) / 2)) .. footer
+
+			vim.api.nvim_buf_set_lines(buf, 0, -1, false, out)
+			vim.hl.range(buf, ns, "Constant", { top, 0 }, { top + #ascii - 1, 0 }, { regtype = "V" })
+			vim.hl.range(buf, ns, "Comment", { #out - 1, 0 }, { #out - 1, 0 }, { regtype = "V" })
+		end
+
+		-- lazy.nvim fires this after UIEnter, once the startup time is final
+		vim.api.nvim_create_autocmd("User", {
+			pattern = "LazyVimStarted",
+			once = true,
+			group = group,
 			callback = function()
-				greeter_draw(buf)
+				local st = require("lazy").stats()
+				footer = string.format("%d/%d plugins loaded in %.2fms", st.loaded, st.count, st.startuptime)
+				draw()
 			end,
 		})
 
-		autocmd("BufEnter", {
-			once = true,
-			desc = "Closes greeter",
-			group = NamespaceGroup,
-			callback = function()
-				pcall(vim.api.nvim_buf_delete, buf, { unload = true })
-			end,
-		})
+		vim.api.nvim_create_autocmd("VimResized", { buf = buf, group = group, callback = draw })
 
-		autocmd("InsertEnter", {
-			buffer = buf,
+		vim.api.nvim_create_autocmd("InsertEnter", {
+			buf = buf,
 			once = true,
+			group = group,
 			desc = "Closes greeter and opens a new buffer",
-			group = NamespaceGroup,
 			callback = function()
 				vim.cmd.new()
 				pcall(vim.api.nvim_buf_delete, buf, { unload = true })
@@ -906,24 +661,13 @@ autocmd("VimEnter", {
 
 		vim.keymap.set("n", "p", function()
 			vim.schedule(function()
-				vim.cmd.new()
-				pcall(vim.api.nvim_buf_delete, buf, { unload = true })
-				vim.cmd("norm p")
+				vim.cmd.enew() -- greeter wipes itself (bufhidden=wipe)
+				vim.cmd("norm! p")
 			end)
-		end, {
-			buffer = buf,
-			noremap = true,
-			silent = true,
-			desc = "Remap paste to open a new buffer",
-		})
+		end, { buffer = buf, silent = true, desc = "Paste into a new buffer" })
 
-		vim.keymap.set("n", "q", ":q<cr>", {
-			buffer = buf,
-			noremap = true,
-			silent = true,
-			desc = "Quit nvim",
-		})
+		vim.keymap.set("n", "q", "<cmd>q<cr>", { buffer = buf, desc = "Quit nvim" })
 
-		greeter_draw(buf)
+		draw()
 	end,
 })
