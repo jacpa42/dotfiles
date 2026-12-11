@@ -111,7 +111,6 @@ alias pipes="pipes-rs -p 10 -f 60 -t 0.4 -r 0.99"
 alias rmcache="paru -Scv --noconfirm"
 alias rmorphans="paru -Rns \$(paru -Qtdq) --noconfirm"
 alias rmtrash="rm -rf $HOME/.local/share/Trash/*"
-alias sn="systemctl sleep"
 alias sv="sudo -E nvim"
 alias wifi='sudo -E nvim /var/lib/iwd/'
 update="clear; paru -Syu --noconfirm"
