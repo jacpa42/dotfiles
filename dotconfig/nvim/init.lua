@@ -128,13 +128,13 @@ vim.api.nvim_create_autocmd({ "FileType" }, {
 	callback = function()
 		vim.opt_local.errorformat = { "  --> %f:%l:%c", "%f(%l:%c) %m" }
 
-        local command_name = 'Odingrep'
-        vim.api.nvim_create_user_command(command_name, function(o)
-            vim.cmd("grep! " .. vim.fn.escape(o.args, "%#") .. " " .. vim.trim(vim.fn.system("odin root")))
-            vim.cmd('copen')
-        end, { nargs = 1 })
+		local command_name = "Odingrep"
+		vim.api.nvim_create_user_command(command_name, function(o)
+			vim.cmd("silent grep! " .. vim.fn.escape(o.args, "%#") .. " " .. vim.trim(vim.fn.system("odin root")))
+			vim.cmd("copen")
+		end, { nargs = 1 })
 
-		vim.notify_once('Registered :' .. command_name .. ' to search Odin docs!')
+		vim.notify_once("Registered :" .. command_name .. " to search Odin docs!")
 	end,
 })
 
@@ -410,8 +410,20 @@ require("lazy").setup({
 			end,
 			config = function()
 				local telescope = require("telescope")
+				local previewers = require("telescope.previewers")
+
 				telescope.setup({
-					defaults = { file_ignore_patterns = { "^.git/" } },
+					defaults = {
+						file_ignore_patterns = { "^.git/" },
+						buffer_previewer_maker = function(filepath, bufnr, opts)
+							opts = opts or {}
+							local stat = vim.uv.fs_stat(vim.fn.expand(filepath))
+							if stat and stat.size > 100 * 1024 then
+								opts.use_ft_detect = false
+							end
+							previewers.buffer_previewer_maker(filepath, bufnr, opts)
+						end,
+					},
 					extensions = {
 						["ui-select"] = require("telescope.themes").get_dropdown({}),
 					},
