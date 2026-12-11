@@ -17,10 +17,7 @@ options.read_options(o, "yt")
 if mp.get_script_name():match("%d$") then return end
 
 
-if o.mode == "player" then
-    mp.add_forced_key_binding("ESC", "yt-back", function() mp.command("quit") end)
-    return
-end
+if o.mode == "player" then return end
 
 
 if o.mode ~= "grid" then return end

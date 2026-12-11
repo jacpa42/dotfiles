@@ -123,19 +123,11 @@ vim.api.nvim_create_autocmd({ "FileType" }, {
 	end,
 })
 
-vim.api.nvim_create_autocmd({ "FileType" }, {
-	pattern = { "odin", "slang", "shaderslang" },
-	callback = function()
-		vim.opt_local.errorformat = {
-			"  --> %f:%l:%c", -- the slang compiler
-			"%f(%l:%c) %m", -- the odin compiler
-		}
-	end,
-})
+vim.api.nvim_create_autocmd({ "FileType" }, { pattern = { "odin", "slang", "shaderslang" }, callback = function() vim.opt_local.errorformat = { "  --> %f:%l:%c", "%f(%l:%c) %m", } end })
 
 vim.api.nvim_create_autocmd("FileType", {
 	pattern = { "go", "gomod", "gosum", "gowork" },
-	callback = function(ev)
+	callback = function()
 		vim.opt_local.errorformat = {
 			"vet: %f:%l:%c: %m",
 			"%f:%l:%c: %m",
