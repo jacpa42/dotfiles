@@ -123,7 +123,20 @@ vim.api.nvim_create_autocmd({ "FileType" }, {
 	end,
 })
 
-vim.api.nvim_create_autocmd({ "FileType" }, { pattern = { "odin", "slang", "shaderslang" }, callback = function() vim.opt_local.errorformat = { "  --> %f:%l:%c", "%f(%l:%c) %m", } end })
+vim.api.nvim_create_autocmd({ "FileType" }, {
+	pattern = { "odin", "slang", "shaderslang" },
+	callback = function()
+		vim.opt_local.errorformat = { "  --> %f:%l:%c", "%f(%l:%c) %m" }
+
+        local command_name = 'Odingrep'
+        vim.api.nvim_create_user_command(command_name, function(o)
+            vim.cmd("grep! " .. vim.fn.escape(o.args, "%#") .. " " .. vim.trim(vim.fn.system("odin root")))
+            vim.cmd('copen')
+        end, { nargs = 1 })
+
+		vim.notify_once('Registered :' .. command_name .. ' to search Odin docs!')
+	end,
+})
 
 vim.api.nvim_create_autocmd("FileType", {
 	pattern = { "go", "gomod", "gosum", "gowork" },
@@ -164,7 +177,9 @@ local map = vim.keymap.set
 
 map("n", "gC", function()
 	local cmt = vim.bo.commentstring
-	if cmt == "" then return end
+	if cmt == "" then
+		return
+	end
 
 	cmt = cmt:gsub(" %%s", "")
 	local row = vim.api.nvim_win_get_cursor(0)[1]
