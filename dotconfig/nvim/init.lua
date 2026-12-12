@@ -465,7 +465,7 @@ require("lazy").setup({
 
 		{
 			"neovim/nvim-lspconfig",
-			lazy = false,
+            event = "VeryLazy",
 			config = function()
 				vim.lsp.config("lua_ls", {
 					settings = {
