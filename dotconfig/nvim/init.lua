@@ -175,6 +175,13 @@ vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
 
 local map = vim.keymap.set
 
+vim.api.nvim_create_autocmd("FileType", {
+	pattern = "qf",
+	callback = function(ev)
+		vim.keymap.set("n", "t", "<C-w><CR><C-w>T", { buffer = ev.buf, desc = "open qf entry in new tab" })
+	end,
+})
+
 map("n", "gC", function()
 	local cmt = vim.bo.commentstring
 	if cmt == "" then
