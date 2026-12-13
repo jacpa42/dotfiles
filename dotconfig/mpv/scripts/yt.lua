@@ -15,11 +15,7 @@ local o = {
 options.read_options(o, "yt")
 
 if mp.get_script_name():match("%d$") then return end
-
-
 if o.mode == "player" then return end
-
-
 if o.mode ~= "grid" then return end
 
 local MAX_OVERLAYS = 64
