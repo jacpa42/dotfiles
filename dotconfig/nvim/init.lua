@@ -153,11 +153,15 @@ vim.api.nvim_create_autocmd("FileType", {
 
 vim.api.nvim_create_autocmd("FileType", {
 	callback = function(ev)
-		local ok, st = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(ev.buf))
-		if ok and st and st.size > 100 * 1024 then
+		local buf = ev.buf
+		local name = vim.api.nvim_buf_get_name(buf)
+		local st = name ~= "" and vim.uv.fs_stat(name) or nil
+		local size = st and st.size
+			or vim.api.nvim_buf_get_offset(buf, vim.api.nvim_buf_line_count(buf)) -- bytes in buffer
+		if size > 100 * 1024 then
 			return
 		end
-		pcall(vim.treesitter.start, ev.buf)
+		pcall(vim.treesitter.start, buf)
 	end,
 })
 
@@ -167,13 +171,10 @@ vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
 	end,
 })
 
---
--- KEYMAPS
--- KEYMAPS
--- KEYMAPS
---
-
-local map = vim.keymap.set
+local open_float = vim.lsp.util.open_floating_preview
+vim.lsp.util.open_floating_preview = function(lines, ...)
+	return open_float(vim.list_slice(lines, 1, 100), ...)
+end
 
 vim.api.nvim_create_autocmd("FileType", {
 	pattern = "qf",
@@ -181,6 +182,15 @@ vim.api.nvim_create_autocmd("FileType", {
 		vim.keymap.set("n", "t", "<C-w><CR><C-w>T", { buffer = ev.buf, desc = "open qf entry in new tab" })
 	end,
 })
+
+
+--
+-- KEYMAPS
+-- KEYMAPS
+-- KEYMAPS
+--
+
+local map = vim.keymap.set
 
 map("n", "gC", function()
 	local cmt = vim.bo.commentstring
