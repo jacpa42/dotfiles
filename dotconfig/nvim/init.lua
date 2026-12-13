@@ -172,6 +172,7 @@ vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
 })
 
 local open_float = vim.lsp.util.open_floating_preview
+---@diagnostic disable-next-line: duplicate-set-field
 vim.lsp.util.open_floating_preview = function(lines, ...)
 	return open_float(vim.list_slice(lines, 1, 100), ...)
 end
