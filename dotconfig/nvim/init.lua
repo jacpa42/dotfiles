@@ -218,7 +218,7 @@ end, { noremap = true, silent = true, desc = "triple comment" })
 vim.keymap.set("n", "<leader>l", "<cmd>Lazy<cr>")
 
 map("n", "<leader>c", function()
-	local loc = vim.fn.expand("%:p")
+	local loc = vim.fn.expand("%:p"):gsub("^oil://", "")
 	vim.fn.setreg("+", loc)
 	vim.notify('copied "' .. loc .. '"')
 end, {
