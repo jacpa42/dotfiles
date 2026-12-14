@@ -693,6 +693,8 @@ local GRID_KEYS = {
     { "j", function() move_v(1) end },     { "DOWN",  function() move_v(1) end },
     { "Ctrl+u", function() move_v(-half()) end },
     { "Ctrl+d", function() move_v(half()) end },
+    { "0", function() move_h(-((s.view.sel - 1) % o.cols)) end },
+    { "$", function() move_h(math.min(o.cols - 1 - (s.view.sel - 1) % o.cols, #s.view.items - s.view.sel)) end },
     { "g",    g_key, ONCE },
     { "G",    function() move_v(math.huge) end },
     { "ENTER", play, ONCE },
