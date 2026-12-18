@@ -139,6 +139,14 @@ vim.api.nvim_create_autocmd({ "FileType" }, {
 })
 
 vim.api.nvim_create_autocmd("FileType", {
+	pattern = "python",
+	callback = function()
+		vim.opt_local.makeprg = "python3 %"
+		vim.opt_local.errorformat = { '%A  File "%f"\\, line %l%.%#', "%C    %.%#", "%Z%[%^ ]%\\@=%m" }
+	end,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
 	pattern = { "go", "gomod", "gosum", "gowork" },
 	callback = function()
 		vim.opt_local.errorformat = {
