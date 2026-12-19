@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Gravity Moth Spall
+TryExec=jacob_spall
+Exec=jacob_spall
+Type=Application
+Categories=Utility;
+Keywords=profile;odin
+StartupNotify=false

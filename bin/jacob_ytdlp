@@ -24,6 +24,7 @@ echo "$opts"
 
 yt-dlp \
     -o "$HOME/Downloads/%(title)s.%(ext)s" \
+    --cookies-from-browser firefox \
     --newline \
     --no-warnings \
     --progress \
